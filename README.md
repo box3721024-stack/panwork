@@ -1,6 +1,6 @@
 # P&P+WORK 动态团队日程
 
-前端发布在 Vercel，账号和共享数据由 Supabase Auth/Postgres 提供。团队采用一个默认团队，最多 20 个账号。员工不能自行开放注册，必须使用管理员生成的一次性邀请链接。
+前端发布在 Vercel，账号和共享数据由 Supabase Auth/Postgres 提供。每个管理员账号对应一个独立公司团队，每个团队最多 20 人。管理员直接注册创建团队，员工必须使用管理员生成的一次性邀请链接加入该团队。
 
 ## 权限规则
 - 管理员可查看并编辑团队所有成员创建的日程，并管理员工账号角色、发出邀请。
@@ -9,14 +9,17 @@
 - 每个邀请链接使用一次即失效；注册账号默认是员工。
 
 ## 1. 配置 Supabase
-1. 创建 Supabase 项目，在 SQL Editor 执行 `schema.sql`。
+1. 创建 Supabase 项目，在 SQL Editor 执行最新的 `schema.sql`。
 2. Authentication 中启用 Email 登录。正式使用建议保持邮箱验证。
-3. 按 `schema.sql` 末尾步骤创建一次性首位管理员邀请，打开邀请注册链接注册管理员账号。
-4. 在 Table Editor 的 `profiles` 表将首个管理员的 `role` 改为 `admin`。
-5. 编辑 `config.js`，填入 Supabase Project URL 和 anon/public key。不要填 service_role key。
-6. 管理员登录网站后，在“账号与邀请管理”中生成员工邀请链接并私下发送。员工打开链接设置姓名、邮箱和密码，注册后加入默认团队。
+3. 管理员打开网站根网址，选择“注册管理员/创建团队”，输入邮箱、密码、姓名和公司/团队名称。注册后会创建独立团队并成为该团队管理员。
+4. 编辑 `config.js`，填入 Supabase Project URL 和 anon/public key。不要填 service_role key。
+5. 管理员登录网站后，在“账号与邀请管理”中生成一次性员工邀请链接并私下发送。员工通过链接注册后加入邀请人所在团队。
+
+每个团队最多 20 个账号；管理员直接创建团队，员工必须使用管理员邀请链接。
 
 ## 2. 发布到 Vercel
 导入 GitHub 仓库 `box3721024-stack/panwork`。Framework Preset 选 Other，Build Command 留空，Output Directory 留空或 `.`，然后 Deploy。入口文件为根目录 `index.html`。
 
 `config.js` 仅存放可公开的 Supabase URL 和 anon key。不要提交数据库密码或 service_role 密钥。
+
+如果此前已经部署过旧版数据库，请在 Supabase SQL Editor 执行 `migration-team-admin.sql`；全新项目执行最新的 `schema.sql`。
