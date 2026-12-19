@@ -1,6 +1,6 @@
-// 填入 Supabase 项目 Settings -> API 中的 Project URL 和 anon/public key。
-// 此 anon key 可公开，数据库安全由 schema.sql 中的 RLS 策略控制；绝不要填 service_role key。
+// Supabase browser client configuration. Publishable keys are designed for public clients.
+// Database access is protected by the Row Level Security policies in schema.sql.
 window.APP_CONFIG = {
-  SUPABASE_URL: 'https://YOUR_PROJECT.supabase.co',
-  SUPABASE_ANON_KEY: 'YOUR_SUPABASE_ANON_PUBLIC_KEY'
+  SUPABASE_URL: 'https://ewbizknhnckvzqpmnaqz.supabase.co',
+  SUPABASE_ANON_KEY: 'sb_publishable_cL8cg_MyioI4ioFGNzXjuA_FVUN_9L1'
 };
