@@ -1,7 +1,6 @@
--- 在空的 Supabase 项目 SQL Editor 执行。单一默认团队，账号总数上限 20。
+-- 在空的 Supabase 项目 SQL Editor 执行。每位管理员独立团队，每团队最多20人。
 create extension if not exists pgcrypto;
 create table if not exists public.teams(id uuid primary key default gen_random_uuid(),name text not null unique);
-insert into public.teams(name) values('默认团队') on conflict(name) do nothing;
 create table if not exists public.invitations(
   id uuid primary key default gen_random_uuid(), token_hash text not null unique,
   team_id uuid not null references public.teams(id), invited_by uuid references auth.users(id),
@@ -25,6 +24,9 @@ create table if not exists public.events(
 alter table public.profiles enable row level security; alter table public.events enable row level security; alter table public.invitations enable row level security; alter table public.teams enable row level security;
 create or replace function public.is_admin() returns boolean language sql stable security definer set search_path=public as $$select exists(select 1 from public.profiles where id=auth.uid() and role='admin')$$;
 revoke all on function public.is_admin() from public; grant execute on function public.is_admin() to authenticated;
+-- SECURITY DEFINER helper prevents recursive profile RLS evaluation.
+create or replace function public.current_team_id() returns uuid language sql stable security definer set search_path=public as $$select team_id from public.profiles where id=auth.uid()$$;
+revoke all on function public.current_team_id() from public; grant execute on function public.current_team_id() to authenticated;
 create or replace function public.create_profile_for_signup() returns trigger language plpgsql security definer set search_path=public as $$
 declare inv public.invitations%rowtype; n integer; token text; tid uuid; team_label text; display_label text;
 begin
@@ -54,13 +56,13 @@ declare tid uuid; begin
  insert into public.invitations(token_hash,team_id,invited_by) values(encode(digest(p_token,'sha256'),'hex'),tid,auth.uid());
 end $$;
 revoke all on function public.issue_invitation(text) from public; grant execute on function public.issue_invitation(text) to authenticated;
-create policy "team profiles visible" on public.profiles for select to authenticated using(team_id=(select team_id from public.profiles where id=auth.uid()));
-create policy "admins manage team roles" on public.profiles for update to authenticated using(public.is_admin() and team_id=(select team_id from public.profiles where id=auth.uid())) with check(team_id=(select team_id from public.profiles where id=auth.uid()));
-create policy "team members read events" on public.events for select to authenticated using(team_id=(select team_id from public.profiles where id=auth.uid()));
-create policy "team member creates own events" on public.events for insert to authenticated with check(team_id=(select team_id from public.profiles where id=auth.uid()) and owner_id=auth.uid());
-create policy "admin or owner updates events" on public.events for update to authenticated using(team_id=(select team_id from public.profiles where id=auth.uid()) and (public.is_admin() or owner_id=auth.uid())) with check(team_id=(select team_id from public.profiles where id=auth.uid()) and (public.is_admin() or owner_id=auth.uid()));
-create policy "admin or owner deletes events" on public.events for delete to authenticated using(team_id=(select team_id from public.profiles where id=auth.uid()) and (public.is_admin() or owner_id=auth.uid()));
-create policy "admins read invitations" on public.invitations for select to authenticated using(public.is_admin() and team_id=(select team_id from public.profiles where id=auth.uid()));
-create policy "authenticated reads own team" on public.teams for select to authenticated using(id=(select team_id from public.profiles where id=auth.uid()));
+create policy "team profiles visible" on public.profiles for select to authenticated using(team_id=public.current_team_id());
+create policy "admins manage team roles" on public.profiles for update to authenticated using(public.is_admin() and team_id=public.current_team_id()) with check(team_id=public.current_team_id());
+create policy "team members read events" on public.events for select to authenticated using(team_id=public.current_team_id());
+create policy "team member creates own events" on public.events for insert to authenticated with check(team_id=public.current_team_id() and owner_id=auth.uid());
+create policy "admin or owner updates events" on public.events for update to authenticated using(team_id=public.current_team_id() and (public.is_admin() or owner_id=auth.uid())) with check(team_id=public.current_team_id() and (public.is_admin() or owner_id=auth.uid()));
+create policy "admin or owner deletes events" on public.events for delete to authenticated using(team_id=public.current_team_id() and (public.is_admin() or owner_id=auth.uid()));
+create policy "admins read invitations" on public.invitations for select to authenticated using(public.is_admin() and team_id=public.current_team_id());
+create policy "authenticated reads own team" on public.teams for select to authenticated using(id=public.current_team_id());
 grant select,update on public.profiles to authenticated; grant select,insert,update,delete on public.events to authenticated; grant select on public.invitations,public.teams to authenticated;
 -- 管理员直接注册会创建独立团队；受邀注册的员工加入邀请人团队。每个团队最多20人。
