@@ -26,16 +26,22 @@ alter table public.profiles enable row level security; alter table public.events
 create or replace function public.is_admin() returns boolean language sql stable security definer set search_path=public as $$select exists(select 1 from public.profiles where id=auth.uid() and role='admin')$$;
 revoke all on function public.is_admin() from public; grant execute on function public.is_admin() to authenticated;
 create or replace function public.create_profile_for_signup() returns trigger language plpgsql security definer set search_path=public as $$
-declare inv public.invitations%rowtype; n integer; token text;
+declare inv public.invitations%rowtype; n integer; token text; tid uuid; team_label text; display_label text;
 begin
- token:=new.raw_user_meta_data->>'invite_token';
- if token is null or length(token)<20 then raise exception '需要管理员邀请才能注册'; end if;
  perform pg_advisory_xact_lock(782114);
+ display_label:=coalesce(nullif(new.raw_user_meta_data->>'display_name',''),split_part(new.email,'@',1));
+ token:=new.raw_user_meta_data->>'invite_token';
+ if token is null or length(token)<20 then
+   team_label:=coalesce(nullif(new.raw_user_meta_data->>'team_name',''),display_label||'团队');
+   insert into public.teams(name) values(team_label||' · '||left(new.id::text,6)) returning id into tid;
+   insert into public.profiles(id,email,display_name,role,team_id) values(new.id,new.email,display_label,'admin',tid);
+   return new;
+ end if;
  select * into inv from public.invitations where token_hash=encode(digest(token,'sha256'),'hex') and used_at is null for update;
  if not found then raise exception '邀请码无效或已使用'; end if;
- select count(*) into n from public.profiles;
- if n>=20 then raise exception '团队账号已达到20人上限'; end if;
- insert into public.profiles(id,email,display_name,role,team_id) values(new.id,new.email,coalesce(nullif(new.raw_user_meta_data->>'display_name',''),split_part(new.email,'@',1)),'employee',inv.team_id);
+ select count(*) into n from public.profiles where team_id=inv.team_id;
+ if n>=20 then raise exception '该团队账号已达到20人上限'; end if;
+ insert into public.profiles(id,email,display_name,role,team_id) values(new.id,new.email,display_label,'employee',inv.team_id);
  update public.invitations set used_at=now() where id=inv.id;
  return new;
 end $$;
@@ -57,7 +63,4 @@ create policy "admin or owner deletes events" on public.events for delete to aut
 create policy "admins read invitations" on public.invitations for select to authenticated using(public.is_admin() and team_id=(select team_id from public.profiles where id=auth.uid()));
 create policy "authenticated reads own team" on public.teams for select to authenticated using(id=(select team_id from public.profiles where id=auth.uid()));
 grant select,update on public.profiles to authenticated; grant select,insert,update,delete on public.events to authenticated; grant select on public.invitations,public.teams to authenticated;
--- 首次管理员引导：先在 SQL Editor 生成一次性 token，再把同一 token 填入网页的邀请注册流程。
--- select encode(gen_random_bytes(24),'hex') as first_admin_invite;
--- insert into public.invitations(token_hash,team_id) select encode(digest('将上方生成的token填在此处','sha256'),'hex'),id from public.teams where name='默认团队';
--- 注册该邀请后，在 profiles 表将管理员邮箱的 role 更新为 admin。
+-- 管理员直接注册会创建独立团队；受邀注册的员工加入邀请人团队。每个团队最多20人。
